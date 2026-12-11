@@ -1,0 +1,126 @@
+{
+ "steps": [
+  {
+   "name": "01-launch-today",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "01b-ui-tree",
+   "ok": true,
+   "note": "text nodes present"
+  },
+  {
+   "name": "02-tab1",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "02-tab2",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "02-tab3",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "02-tab4",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "02-tab5",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "03-back-today",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "04-search-open",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "05-search-typed",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "06-search-back1",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "07-search-closed",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "08-sync-tap",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "09-sync-closed",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "10-after-dialog-tab",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "11-services",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "12-services-scroll",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "13-service-entry",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "14-service-back",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "15-me",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "16-me-scroll",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "17-theme-tap",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "18-theme-today",
+   "ok": true,
+   "note": "alive+screenshot"
+  },
+  {
+   "name": "20-final-alive",
+   "ok": true,
+   "note": "process alive at end"
+  }
+ ],
+ "dsh_fails": [],
+ "dsh_verdict": "PASS"
+}

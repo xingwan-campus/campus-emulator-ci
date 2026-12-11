@@ -1,0 +1,8 @@
+launch activity: com.henau.campus_service/.MainActivity
+Starting: Intent { cmp=com.henau.campus_service/.MainActivity }
+Status: ok
+LaunchState: COLD
+Activity: com.henau.campus_service/.MainActivity
+TotalTime: 8698
+WaitTime: 8724
+Complete
