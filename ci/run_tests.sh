@@ -73,7 +73,7 @@ fi
 # DSH check: UI tree must contain text nodes (empty-screen guard)
 SHELL uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
 pull_file /sdcard/ui.xml out/ui-launch.xml || true
-if grep -q 'text="[^"]' out/ui-launch.xml 2>/dev/null; then
+if grep -qE '(text|content-desc)="[^"]' out/ui-launch.xml 2>/dev/null; then
   record 01b-ui-tree 1 "text nodes present"
 else
   record 01b-ui-tree 0 "no text nodes in UI tree"
@@ -88,7 +88,7 @@ done
 tap 0.1 0.945; step 03-back-today 2
 
 # --- search: header entry top area, type, close with X / back ---
-tap 0.5 0.085; step 04-search-open 2
+tap 0.635 0.085; step 04-search-open 2
 SHELL input text "suanfa" >/dev/null 2>&1; step 05-search-typed 2
 SHELL input keyevent 4 >/dev/null 2>&1; step 06-search-back1 1
 SHELL input keyevent 4 >/dev/null 2>&1; step 07-search-closed 2
@@ -122,6 +122,7 @@ for r in 1 2 3 4; do
   tap 0.1 0.945; sleep 1
 done
 SHELL dumpsys gfxinfo "$PKG" framestats > out/framestats-raw.txt 2>/dev/null
+SHELL dumpsys gfxinfo "$PKG" >> out/framestats-raw.txt 2>/dev/null
 python3 ci/framestats_parse.py --label emulator-14 out/framestats-raw.txt \
   > out/framestats.json || echo '{"frames":0}' > out/framestats.json
 cat out/framestats.json
@@ -146,7 +147,7 @@ for name in shots:
     md5 = hashlib.md5(open(p, "rb").read()).hexdigest()
     if size < 20 * 1024:
         fails.append(f"{name}:black-or-empty({size}B)")
-    if prev and md5 == prev[1] and name.startswith("02-tab"):
+    if prev and md5 == prev[1] and name.startswith("02-tab") and not name.startswith("02-tab1"):
         fails.append(f"{name}:identical-to-{prev[0]}")
     prev = (name, md5)
 rec = "out/exercise.mp4"

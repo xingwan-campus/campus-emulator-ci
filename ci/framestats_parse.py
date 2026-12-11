@@ -82,6 +82,22 @@ def main(argv):
             i += 1
     text = sys.stdin.read() if path == "-" else open(path).read()
     out = {"label": label, **stats(parse(text))}
+    if not out["frames"]:
+        # Flutter/SurfaceView: PROFILEDATA may be empty; fall back to
+        # the gfxinfo summary percentiles + janky-frame counts.
+        import re
+        def grab(pat, cast=float):
+            m = re.search(pat, text)
+            return cast(m.group(1)) if m else None
+        total = grab(r"Total frames rendered:\s*(\d+)", int)
+        if total:
+            janky = grab(r"Janky frames:\s*(\d+)", int) or 0
+            out = {"label": label, "frames": total, "source": "gfxinfo-summary",
+                   "p50_ms": grab(r"50th percentile:\s*(\d+)ms"),
+                   "p90_ms": grab(r"90th percentile:\s*(\d+)ms"),
+                   "p95_ms": grab(r"95th percentile:\s*(\d+)ms"),
+                   "p99_ms": grab(r"99th percentile:\s*(\d+)ms"),
+                   "jank_pct": round(janky / total * 100, 2)}
     print(json.dumps(out, ensure_ascii=False))
     return 0 if out["frames"] else 2
 
