@@ -114,7 +114,7 @@ tap 0.1 0.945; step 18-theme-today 2
 
 # --- framestats: exercise scroll + tab switches ~20s (recorded) ---
 SHELL dumpsys gfxinfo "$PKG" reset >/dev/null 2>&1
-SHELL "nohup screenrecord --time-limit 25 /sdcard/exercise.mp4 >/dev/null 2>&1 &" >/dev/null 2>&1 || true
+SHELL "nohup screenrecord --time-limit 30 /sdcard/exercise.mp4 >/dev/null 2>&1 &" >/dev/null 2>&1 || true
 for r in 1 2 3 4; do
   swipe_up; sleep 1
   tap 0.3 0.945; sleep 1
@@ -133,8 +133,18 @@ if command -v ffprobe >/dev/null 2>&1 && [ -s out/exercise.mp4 ]; then
   cat out/video-stats.json 2>/dev/null || true
 fi
 shot 19-final || true
-sleep 6
+SHELL pkill -INT screenrecord >/dev/null 2>&1 || true
+sleep 3
 pull_file /sdcard/exercise.mp4 out/exercise.mp4 || true
+# Flutter Vulkan/Impeller renders via SurfaceView: gfxinfo reports
+# 0 frames. Fall back to recording frame count/duration as fps proxy.
+if command -v ffprobe >/dev/null 2>&1 && [ -s out/exercise.mp4 ]; then
+  ffprobe -v error -count_frames -select_streams v:0 \
+    -show_entries stream=nb_read_frames,avg_frame_rate,duration \
+    -of json out/exercise.mp4 > out/video-stats.json 2>/dev/null || true
+  cat out/video-stats.json 2>/dev/null || true
+fi
+
 alive && record 20-final-alive 1 "process alive at end" || record 20-final-alive 0 "process dead at end"
 cat "$RESULTS"
 
