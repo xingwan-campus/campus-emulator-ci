@@ -42,8 +42,15 @@ step() { # name sleep_after
 }
 
 # --- launch (splash ~2s) ---
-SHELL monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+ACT=$(SHELL cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" 2>/dev/null | tr -d '\r' | tail -1)
+echo "launch activity: $ACT" | tee out/diag.txt
+SHELL am start -W -n "$ACT" >> out/diag.txt 2>&1 || \
+  SHELL monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >> out/diag.txt 2>&1
 step 01-launch-today 6
+if ! alive; then
+  timeout 30 docker exec android adb logcat -d -t 400 >> out/diag.txt 2>&1 || true
+  SHELL dumpsys package "$PKG" 2>/dev/null | grep -E "version|primaryCpuAbi|codePath" >> out/diag.txt || true
+fi
 # DSH check: UI tree must contain text nodes (empty-screen guard)
 SHELL uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
 docker cp android:/sdcard/ui.xml out/ui-launch.xml >/dev/null 2>&1 || true
