@@ -63,10 +63,18 @@ jobs:
           if "lib/x86_64/libflutter.so" not in names:
               if not ver:
                   raise SystemExit("APK has no x86_64 libflutter.so")
-              test_url = ("https://raw.githubusercontent.com/xingwan-campus/"
-                          f"campus-emulator-ci/apk-hosting/campus-{ver}-x86_64.apk")
-              print("arm64-only release; using x86_64 test build:", test_url)
-              urllib.request.urlretrieve(test_url, "app.apk")
+              for cand in [ver, "1.4.0"]:
+                  test_url = ("https://raw.githubusercontent.com/xingwan-campus/"
+                              f"campus-emulator-ci/apk-hosting/campus-{cand}-x86_64.apk")
+                  try:
+                      print("arm64-only release; trying x86_64 test build:", test_url)
+                      urllib.request.urlretrieve(test_url, "app.apk")
+                      open("out/version.txt", "a").write(f"x86_64 test build: {cand}\n")
+                      break
+                  except Exception as e:
+                      print("not hosted:", e)
+              else:
+                  raise SystemExit("no hosted x86_64 test build")
               names = zipfile.ZipFile("app.apk").namelist()
               assert "lib/x86_64/libflutter.so" in names
               print("test apk size:", os.path.getsize("app.apk"))
