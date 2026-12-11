@@ -100,9 +100,9 @@ jobs:
         if: always()
         run: |
           mkdir -p out
-          docker exec android adb logcat -d > out/logcat.txt 2>/dev/null || true
+          timeout 30 docker exec android adb logcat -d > out/logcat.txt 2>/dev/null || true
           grep -c "FATAL EXCEPTION" out/logcat.txt > out/fatal-count.txt || true
-          docker logs android > out/emulator-container.log 2>&1 || true
+          timeout 30 docker logs --tail 2000 android > out/emulator-container.log 2>&1 || true
           cat out/results.json 2>/dev/null || true
           cat out/framestats.json 2>/dev/null || true
 
