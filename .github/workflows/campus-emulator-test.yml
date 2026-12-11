@@ -1,0 +1,141 @@
+name: campus-emulator-test
+
+# Automated emulator test for our own campus-service app only.
+# KVM + budtmo/docker-android (Android 14), adb key-path taps,
+# screenshots + framestats uploaded as artifacts. Ephemeral:
+# one job, <=60 minutes, no keep-alive / no manual cloud phone.
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "APK direct URL (empty = latest from update manifest)"
+        required: false
+        default: ""
+  push:
+    branches: [main, campus-emulator-ci]
+
+permissions:
+  contents: write
+
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      PKG: com.henau.campus_service
+      MANIFEST_URL: https://raw.githubusercontent.com/YunChi001/sonder-releases/campus-app-updates/manifest.json
+      APK_URL_INPUT: ${{ inputs.apk_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Download APK (manifest latest or input URL)
+        run: |
+          mkdir -p out
+          python3 - <<'PY'
+          import json, os, urllib.request, hashlib, zipfile
+          url = os.environ.get("APK_URL_INPUT", "").strip()
+          sha = None
+          ver = None
+          if not url:
+              with urllib.request.urlopen(os.environ["MANIFEST_URL"], timeout=60) as r:
+                  m = json.load(r)
+              url, sha, ver = m["full"]["url"], m["full"]["sha256"], m["versionName"]
+              print("manifest version:", ver, m["versionCode"])
+              open("out/version.txt", "w").write(f'{ver} ({m["versionCode"]})\n')
+          print("apk url:", url)
+          urllib.request.urlretrieve(url, "app.apk")
+          h = hashlib.sha256(open("app.apk", "rb").read()).hexdigest()
+          print("apk sha256:", h, "size:", os.path.getsize("app.apk"))
+          if sha and h != sha:
+              raise SystemExit(f"sha256 mismatch: {h} != {sha}")
+          # Release APKs are arm64-only; the x86_64 emulator needs the
+          # x86_64 test build of the same version (apk-hosting branch).
+          names = zipfile.ZipFile("app.apk").namelist()
+          if "lib/x86_64/libflutter.so" not in names:
+              if not ver:
+                  raise SystemExit("APK has no x86_64 libflutter.so")
+              test_url = ("https://raw.githubusercontent.com/xingwan-campus/"
+                          f"campus-emulator-ci/apk-hosting/campus-{ver}-x86_64.apk")
+              print("arm64-only release; using x86_64 test build:", test_url)
+              urllib.request.urlretrieve(test_url, "app.apk")
+              names = zipfile.ZipFile("app.apk").namelist()
+              assert "lib/x86_64/libflutter.so" in names
+              print("test apk size:", os.path.getsize("app.apk"))
+          PY
+
+      - name: Start Android 14 emulator (budtmo/docker-android)
+        run: |
+          docker run -d --name android --privileged --device /dev/kvm \
+            -e EMULATOR_DEVICE="Samsung Galaxy S10" \
+            -e WEB_VNC=false -e APPIUM=false \
+            budtmo/docker-android:emulator_14.0
+          for i in $(seq 1 90); do
+            booted=$(docker exec android adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            echo "boot poll $i: '$booted'"
+            [ "$booted" = "1" ] && break
+            sleep 10
+          done
+          docker exec android adb shell getprop sys.boot_completed | grep -q 1
+          docker exec android adb shell wm size
+          docker exec android adb shell getprop ro.build.version.release
+
+      - name: Install APK
+        run: |
+          docker cp app.apk android:/tmp/app.apk
+          docker exec android adb install -r /tmp/app.apk
+
+      - name: Key-path taps + screenshots + framestats
+        run: bash ci/run_tests.sh
+
+      - name: Collect logs
+        if: always()
+        run: |
+          mkdir -p out
+          docker exec android adb logcat -d > out/logcat.txt 2>/dev/null || true
+          grep -c "FATAL EXCEPTION" out/logcat.txt > out/fatal-count.txt || true
+          docker logs android > out/emulator-container.log 2>&1 || true
+          cat out/results.json 2>/dev/null || true
+          cat out/framestats.json 2>/dev/null || true
+
+      - name: Publish results branch (screenshots + json, single-commit)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## campus emulator test"
+            echo '```json'
+            cat out/results.json 2>/dev/null || true
+            cat out/framestats.json 2>/dev/null || true
+            echo '```'
+            echo "FATAL EXCEPTION count: $(cat out/fatal-count.txt 2>/dev/null || echo '?')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -rf /tmp/results && mkdir -p /tmp/results
+          cp -r out/shots out/results.json out/framestats.json \
+            out/fatal-count.txt out/version.txt out/exercise.mp4 \
+            out/ui-launch.xml /tmp/results/ 2>/dev/null || true
+          grep -E "FATAL EXCEPTION|AndroidRuntime" out/logcat.txt \
+            > /tmp/results/fatal-lines.txt 2>/dev/null || true
+          cd /tmp/results && git init -q -b campus-emulator-results
+          git add -A
+          git -c user.name=github-actions -c user.email=actions@github.com \
+            commit -qm "emulator test results run ${{ github.run_id }}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" \
+            campus-emulator-results
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: campus-emulator-test
+          path: out/
+          retention-days: 14
