@@ -6,8 +6,14 @@
 set -u
 PKG="${PKG:-com.henau.campus_service}"
 mkdir -p out/shots
-ADB() { docker exec android adb "$@"; }
-SHELL() { docker exec android adb shell "$@"; }
+if [ "${CI_HOST_ADB:-0}" = "1" ]; then
+  ADB() { adb "$@"; }
+  pull_file() { adb pull "$1" "$2" >/dev/null 2>&1; }
+else
+  ADB() { docker exec android adb "$@"; }
+  pull_file() { docker cp "android:$1" "$2" >/dev/null 2>&1; }
+fi
+SHELL() { ADB shell "$@"; }
 ensure_device() { # budtmo emulator adb can drop to offline after install
   for i in $(seq 1 3); do
     st=$(ADB get-state 2>/dev/null | tr -d '\r')
@@ -37,7 +43,7 @@ PY
 }
 shot() { # name
   SHELL screencap -p /sdcard/shot.png >/dev/null 2>&1
-  docker cp android:/sdcard/shot.png "out/shots/$1.png" >/dev/null 2>&1
+  pull_file /sdcard/shot.png "out/shots/$1.png"
   [ -s "out/shots/$1.png" ]
 }
 tap() { # xfrac yfrac
@@ -61,12 +67,12 @@ SHELL am start -W -n "$ACT" >> out/diag.txt 2>&1 || \
   SHELL monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >> out/diag.txt 2>&1
 step 01-launch-today 6
 if ! alive; then
-  timeout 30 docker exec android adb logcat -d -t 400 >> out/diag.txt 2>&1 || true
+  timeout 30 ADB logcat -d -t 400 >> out/diag.txt 2>&1 || true
   SHELL dumpsys package "$PKG" 2>/dev/null | grep -E "version|primaryCpuAbi|codePath" >> out/diag.txt || true
 fi
 # DSH check: UI tree must contain text nodes (empty-screen guard)
 SHELL uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-docker cp android:/sdcard/ui.xml out/ui-launch.xml >/dev/null 2>&1 || true
+pull_file /sdcard/ui.xml out/ui-launch.xml || true
 if grep -q 'text="[^"]' out/ui-launch.xml 2>/dev/null; then
   record 01b-ui-tree 1 "text nodes present"
 else
@@ -121,7 +127,7 @@ python3 ci/framestats_parse.py --label emulator-14 out/framestats-raw.txt \
 cat out/framestats.json
 shot 19-final || true
 sleep 6
-docker cp android:/sdcard/exercise.mp4 out/exercise.mp4 >/dev/null 2>&1 || true
+pull_file /sdcard/exercise.mp4 out/exercise.mp4 || true
 alive && record 20-final-alive 1 "process alive at end" || record 20-final-alive 0 "process dead at end"
 cat "$RESULTS"
 
