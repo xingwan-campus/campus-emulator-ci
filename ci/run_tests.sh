@@ -9,7 +9,7 @@ mkdir -p out/shots
 ADB() { docker exec android adb "$@"; }
 SHELL() { docker exec android adb shell "$@"; }
 ensure_device() { # budtmo emulator adb can drop to offline after install
-  for i in $(seq 1 12); do
+  for i in $(seq 1 3); do
     st=$(ADB get-state 2>/dev/null | tr -d '\r')
     [ "$st" = "device" ] && return 0
     echo "adb state '$st', reconnecting ($i)"

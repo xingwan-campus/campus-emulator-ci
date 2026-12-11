@@ -75,7 +75,7 @@ jobs:
       - name: Start Android 14 emulator (budtmo/docker-android)
         run: |
           docker run -d --name android --privileged --device /dev/kvm \
-            -e EMULATOR_DEVICE="Samsung Galaxy S10" \
+            -e EMULATOR_DEVICE="Nexus 5" \
             -e WEB_VNC=false -e APPIUM=false \
             budtmo/docker-android:emulator_14.0
           for i in $(seq 1 90); do
@@ -85,6 +85,9 @@ jobs:
             sleep 10
           done
           docker exec android adb shell getprop sys.boot_completed | grep -q 1
+          sleep 20
+          docker exec android adb shell settings put global window_animation_scale 0 || true
+          docker exec android adb shell settings put global transition_animation_scale 0 || true
           docker exec android adb shell wm size
           docker exec android adb shell getprop ro.build.version.release
 
