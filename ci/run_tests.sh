@@ -8,6 +8,17 @@ PKG="${PKG:-com.henau.campus_service}"
 mkdir -p out/shots
 ADB() { docker exec android adb "$@"; }
 SHELL() { docker exec android adb shell "$@"; }
+ensure_device() { # budtmo emulator adb can drop to offline after install
+  for i in $(seq 1 12); do
+    st=$(ADB get-state 2>/dev/null | tr -d '\r')
+    [ "$st" = "device" ] && return 0
+    echo "adb state '$st', reconnecting ($i)"
+    ADB reconnect offline >/dev/null 2>&1 || true
+    sleep 5
+  done
+  ADB devices || true
+  return 1
+}
 
 SIZE=$(SHELL wm size | tr -d '\r' | grep -oE '[0-9]+x[0-9]+' | tail -1)
 W=${SIZE%x*}; H=${SIZE#*x}
@@ -38,10 +49,12 @@ swipe_up() { SHELL input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 300 >/dev/n
 alive() { SHELL pidof "$PKG" 2>/dev/null | tr -d '\r' | grep -qE '^[0-9]+'; }
 step() { # name sleep_after
   sleep "${2:-2}"
+  ensure_device >/dev/null 2>&1 || true
   if alive && shot "$1"; then record "$1" 1 "alive+screenshot"; else record "$1" 0 "process dead or no screenshot"; fi
 }
 
 # --- launch (splash ~2s) ---
+ensure_device || true
 ACT=$(SHELL cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" 2>/dev/null | tr -d '\r' | tail -1)
 echo "launch activity: $ACT" | tee out/diag.txt
 SHELL am start -W -n "$ACT" >> out/diag.txt 2>&1 || \
