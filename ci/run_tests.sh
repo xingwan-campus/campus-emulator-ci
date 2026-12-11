@@ -126,6 +126,12 @@ SHELL dumpsys gfxinfo "$PKG" >> out/framestats-raw.txt 2>/dev/null
 python3 ci/framestats_parse.py --label emulator-14 out/framestats-raw.txt \
   > out/framestats.json || echo '{"frames":0}' > out/framestats.json
 cat out/framestats.json
+# Flutter Vulkan/Impeller renders via SurfaceView: gfxinfo reports
+# 0 frames. Fall back to recording frame count/duration as fps proxy.
+if command -v ffprobe >/dev/null 2>&1 && [ -s out/exercise.mp4 ]; then
+  ffprobe -v error -count_frames -select_streams v:0     -show_entries stream=nb_read_frames,avg_frame_rate,duration     -of json out/exercise.mp4 > out/video-stats.json 2>/dev/null || true
+  cat out/video-stats.json 2>/dev/null || true
+fi
 shot 19-final || true
 sleep 6
 pull_file /sdcard/exercise.mp4 out/exercise.mp4 || true
