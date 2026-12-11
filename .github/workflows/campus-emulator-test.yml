@@ -119,7 +119,7 @@ jobs:
           rm -rf /tmp/results && mkdir -p /tmp/results
           cp -r out/shots out/results.json out/framestats.json \
             out/fatal-count.txt out/version.txt out/exercise.mp4 \
-            out/ui-launch.xml out/diag.txt /tmp/results/ 2>/dev/null || true
+            out/ui-launch.xml out/diag.txt out/framestats-raw.txt /tmp/results/ 2>/dev/null || true
           grep -E "FATAL EXCEPTION|AndroidRuntime" out/logcat.txt \
             > /tmp/results/fatal-lines.txt 2>/dev/null || true
           cd /tmp/results && git init -q -b campus-emulator-results
