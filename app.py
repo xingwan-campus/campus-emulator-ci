@@ -6,7 +6,7 @@
 # 一卡通：直连新开普 Synjones berserker 平台（形态见 ../NONGBAO-REVERSE.md），
 #       RSA PKCS#1 v1.5 加密密码 OAuth，公钥走平台接口取，不含任何抄来的密钥。
 # 失败一律回显服务端原文（脱敏截断）+ 落点步骤，不猜不吞。
-import base64, hashlib, hmac, json, os, re, secrets, threading, time
+import base64, hashlib, hmac, http.client, json, os, re, secrets, socket, ssl, struct, threading, time
 import urllib.request, urllib.parse, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from html.parser import HTMLParser
@@ -176,6 +176,135 @@ def jwt_verify(token, kind):
     except Exception:
         return None
 
+
+# ------------------------------------------------------------ DNS 兜底
+# Solare 容器内系统 DNS 解析不了 henau 域名（Temporary failure in name
+# resolution）。解析顺序：系统 DNS -> 公共 DNS 的 UDP 53 直查 ->
+# DoH（IP 字面量端点 1.1.1.1 / 8.8.8.8，证书含 IP SAN）。
+# 拿到 IP 后直连 IP，TLS SNI 与证书校验仍用原域名，Host 头用原域名。
+_DNS_CACHE = {}
+_DNS_LOCK = threading.Lock()
+_UDP_DNS = ["223.5.5.5", "114.114.114.114", "8.8.8.8"]
+_DOH = [("223.5.5.5", "/resolve", "dns.alidns.com"),
+        ("1.1.1.1", "/dns-query", "1.1.1.1"), ("8.8.8.8", "/resolve", "8.8.8.8")]
+
+def _dns_udp(host, server, timeout=4):
+    tid = secrets.randbelow(65536)
+    qname = b"".join(bytes([len(x)]) + x.encode() for x in host.split(".")) + b"\x00"
+    packet = struct.pack(">HHHHHH", tid, 0x0100, 1, 0, 0, 0) + qname + struct.pack(">HH", 1, 1)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        sock.sendto(packet, (server, 53))
+        data, _ = sock.recvfrom(4096)
+    finally:
+        sock.close()
+    if len(data) < 12 or struct.unpack(">H", data[:2])[0] != tid:
+        raise OSError("dns udp bad reply")
+    qd, an = struct.unpack(">HH", data[4:8])
+    off = 12
+    def skip_name(o):
+        while True:
+            ln = data[o]
+            if ln == 0: return o + 1
+            if ln & 0xC0 == 0xC0: return o + 2
+            o += ln + 1
+    for _ in range(qd):
+        off = skip_name(off) + 4
+    ips = []
+    for _ in range(an):
+        off = skip_name(off)
+        rtype, _cls, _ttl, rdlen = struct.unpack(">HHIH", data[off:off+10])
+        off += 10
+        if rtype == 1 and rdlen == 4:
+            ips.append(socket.inet_ntoa(data[off:off+4]))
+        off += rdlen
+    if not ips: raise OSError("dns udp no A record")
+    return ips
+
+def _dns_doh(host, server, path, sni=None, timeout=6):
+    ctx = ssl.create_default_context()
+    raw = socket.create_connection((server, 443), timeout=timeout)
+    try:
+        tls = ctx.wrap_socket(raw, server_hostname=sni or server)
+        conn = http.client.HTTPConnection(server, 443, timeout=timeout)
+        conn.sock = tls
+        q = urllib.parse.urlencode({"name": host, "type": "A"})
+        conn.request("GET", f"{path}?{q}",
+                     headers={"Host": sni or server, "Accept": "application/dns-json"})
+        resp = conn.getresponse(); body = resp.read()
+        if resp.status != 200: raise OSError(f"doh http {resp.status}")
+    finally:
+        raw.close()
+    ips = [a["data"] for a in json.loads(body).get("Answer", []) if a.get("type") == 1]
+    if not ips: raise OSError("doh no A record")
+    return ips
+
+def resolve_host(host, use_system=True):
+    """返回 IPv4 列表；host 本身是 IP 时原样返回。结果缓存 10 分钟。"""
+    try:
+        socket.inet_aton(host); return [host]
+    except OSError:
+        pass
+    now = time.time()
+    with _DNS_LOCK:
+        hit = _DNS_CACHE.get(host)
+        if hit and hit[0] > now: return hit[1]
+    errors = []
+    if use_system:
+        try:
+            ips = sorted({a[4][0] for a in socket.getaddrinfo(host, 443, socket.AF_INET)})
+            if ips:
+                with _DNS_LOCK: _DNS_CACHE[host] = (now + 600, ips)
+                return ips
+        except Exception as e:
+            errors.append(f"system:{e}")
+    for server in _UDP_DNS:
+        try:
+            ips = _dns_udp(host, server)
+            with _DNS_LOCK: _DNS_CACHE[host] = (now + 600, ips)
+            return ips
+        except Exception as e:
+            errors.append(f"udp{server}:{e}")
+    for server, path, sni in _DOH:
+        try:
+            ips = _dns_doh(host, server, path, sni)
+            with _DNS_LOCK: _DNS_CACHE[host] = (now + 600, ips)
+            return ips
+        except Exception as e:
+            errors.append(f"doh{server}:{e}")
+    raise OSError(f"DNS 解析失败 {host}: " + "; ".join(errors))
+
+def _fetch(url, method, headers, data, timeout):
+    """直连解析 IP 的 HTTP(S) 请求：SNI/证书/Host 全部用原域名。"""
+    u = urllib.parse.urlparse(url)
+    host = u.hostname; port = u.port or (443 if u.scheme == "https" else 80)
+    path = u.path or "/"
+    if u.query: path += "?" + u.query
+    last = None
+    for ip in resolve_host(host):
+        try:
+            raw = socket.create_connection((ip, port), timeout=timeout)
+            try:
+                if u.scheme == "https":
+                    ctx = ssl.create_default_context()
+                    sock = ctx.wrap_socket(raw, server_hostname=host)
+                else:
+                    sock = raw
+                conn = http.client.HTTPConnection(host, port, timeout=timeout)
+                conn.sock = sock
+                hdrs = dict(headers)
+                hdrs.setdefault("Host", host if port in (80, 443) else f"{host}:{port}")
+                hdrs.setdefault("Accept-Encoding", "identity")
+                conn.request(method, path, body=data, headers=hdrs)
+                resp = conn.getresponse()
+                return resp.status, resp.msg, resp.read()
+            finally:
+                raw.close()
+        except Exception as e:
+            last = e
+    raise last if last else OSError(f"connect failed {host}")
+
 # ------------------------------------------------------------ HTTP 客户端
 class Resp:
     def __init__(self, status, headers, body, final_url):
@@ -226,13 +355,7 @@ class Session:
             elif form is not None:
                 data = urllib.parse.urlencode(form).encode()
                 headers["Content-Type"] = "application/x-www-form-urlencoded"
-            req = urllib.request.Request(url, data=data, headers=headers, method=method)
-            opener = urllib.request.build_opener(_NoRedirect)
-            try:
-                with opener.open(req, timeout=timeout) as r:
-                    status, hdrs, body = r.status, r.headers, r.read()
-            except urllib.error.HTTPError as e:
-                status, hdrs, body = e.code, e.headers, e.read()
+            status, hdrs, body = _fetch(url, method, headers, data, timeout)
             self._absorb(hdrs, url)
             loc = hdrs.get("Location")
             if follow and status in (301, 302, 303, 307, 308) and loc:
