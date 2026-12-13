@@ -186,7 +186,13 @@ _DNS_CACHE = {}
 _DNS_LOCK = threading.Lock()
 _UDP_DNS = ["223.5.5.5", "114.114.114.114", "8.8.8.8"]
 _DOH = [("223.5.5.5", "/resolve", "dns.alidns.com"),
+        ("223.6.6.6", "/resolve", "dns.alidns.com"),
         ("1.1.1.1", "/dns-query", "1.1.1.1"), ("8.8.8.8", "/resolve", "8.8.8.8")]
+# 学校权威 DNS 对境外解析不友好（Cloudflare DoH SERVFAIL、容器内 DoH
+# 返回无 Answer），已知域名硬编码兜底 IP（2026-12-13 阿里 DoH 实测，
+# jw 与 yktwx 同 IP 202.196.80.216）；全部解析失败时用它。
+_FALLBACK_IPS = {"jw.henau.edu.cn": ["202.196.80.216"],
+                 "yktwx.henau.edu.cn": ["202.196.80.216"]}
 
 def _dns_udp(host, server, timeout=4):
     tid = secrets.randbelow(65536)
@@ -273,6 +279,10 @@ def resolve_host(host, use_system=True):
             return ips
         except Exception as e:
             errors.append(f"doh{server}:{e}")
+    if host in _FALLBACK_IPS:
+        ips = _FALLBACK_IPS[host]
+        with _DNS_LOCK: _DNS_CACHE[host] = (now + 600, ips)
+        return ips
     raise OSError(f"DNS 解析失败 {host}: " + "; ".join(errors))
 
 def _fetch(url, method, headers, data, timeout):
